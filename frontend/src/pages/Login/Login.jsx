@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../../store/authStore';
 import styles from './Login.module.css';
 
@@ -8,8 +8,19 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { login } = useAuth();
+  const { login, isAuthenticated, user } = useAuth();
   const navigate = useNavigate();
+
+  // Si ya existe una sesión activa, redirige inmediatamente a la sección correspondiente
+  if (isAuthenticated) {
+    const target =
+      user?.rol === 'Administrador'
+        ? '/admin'
+        : user?.rol === 'Profesor'
+        ? '/gestion-avisos'
+        : '/cartelera';
+    return <Navigate to={target} replace />;
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();

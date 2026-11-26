@@ -17,6 +17,8 @@ export default function AdminPanel() {
   const [correo, setCorreo] = useState('');
   const [rol, setRol] = useState('Padre');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [showUserForm, setShowUserForm] = useState(false);
 
   // Form nuevo curso
@@ -46,8 +48,26 @@ export default function AdminPanel() {
     cargarDatos();
   }, []);
 
+  const resetUserForm = () => {
+    setNombreCompleto('');
+    setCedula('');
+    setCorreo('');
+    setRol('Padre');
+    setPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+  };
+
   const handleCrearUsuario = async (e) => {
     e.preventDefault();
+    if (password.length < 6) {
+      setFeedback({ text: 'La contraseña debe tener al menos 6 caracteres.', type: 'error' });
+      return;
+    }
+    if (password !== confirmPassword) {
+      setFeedback({ text: 'Las contraseñas no coinciden.', type: 'error' });
+      return;
+    }
     try {
       const { data } = await client.post('/usuarios/', {
         nombre_completo: nombreCompleto,
@@ -59,15 +79,12 @@ export default function AdminPanel() {
       setUsuarios((prev) => [data, ...prev]);
       setFeedback({ text: `Usuario ${data.nombre_completo} creado con éxito.`, type: 'success' });
       setShowUserForm(false);
-      setNombreCompleto('');
-      setCedula('');
-      setCorreo('');
-      setPassword('');
-      setRol('Padre');
+      resetUserForm();
     } catch (err) {
       const msg =
         err.response?.data?.cedula?.[0] ||
         err.response?.data?.correo?.[0] ||
+        err.response?.data?.password?.[0] ||
         err.response?.data?.detail ||
         'Error al crear usuario.';
       setFeedback({ text: msg, type: 'error' });
@@ -144,7 +161,14 @@ export default function AdminPanel() {
             <h2 className="page-subtitle" style={{ margin: 0 }}>Cuentas de Usuarios Institucionales</h2>
             <button
               className="btn btn-primary btn-sm"
-              onClick={() => setShowUserForm(!showUserForm)}
+              onClick={() => {
+                if (showUserForm) {
+                  setShowUserForm(false);
+                  resetUserForm();
+                } else {
+                  setShowUserForm(true);
+                }
+              }}
             >
               {showUserForm ? 'Cancelar' : '+ Registrar Usuario'}
             </button>
@@ -155,8 +179,9 @@ export default function AdminPanel() {
               <h3 className="text-sm font-semibold mb-4">Alta de Usuario (RBAC)</h3>
               <div className={styles.grid2}>
                 <div className="form-group">
-                  <label className="form-label">Nombre Completo</label>
+                  <label className="form-label" htmlFor="new-user-name">Nombre Completo</label>
                   <input
+                    id="new-user-name"
                     className="form-input"
                     value={nombreCompleto}
                     onChange={(e) => setNombreCompleto(e.target.value)}
@@ -165,8 +190,9 @@ export default function AdminPanel() {
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">Cédula de Identidad (Login)</label>
+                  <label className="form-label" htmlFor="new-user-cedula">Cédula de Identidad (Login)</label>
                   <input
+                    id="new-user-cedula"
                     className="form-input"
                     value={cedula}
                     onChange={(e) => setCedula(e.target.value)}
@@ -175,8 +201,9 @@ export default function AdminPanel() {
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">Correo Electrónico (Opcional)</label>
+                  <label className="form-label" htmlFor="new-user-email">Correo Electrónico (Opcional)</label>
                   <input
+                    id="new-user-email"
                     type="email"
                     className="form-input"
                     value={correo}
@@ -185,8 +212,9 @@ export default function AdminPanel() {
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">Rol del Sistema</label>
+                  <label className="form-label" htmlFor="new-user-rol">Rol del Sistema</label>
                   <select
+                    id="new-user-rol"
                     className="form-input"
                     value={rol}
                     onChange={(e) => setRol(e.target.value)}
@@ -196,24 +224,70 @@ export default function AdminPanel() {
                     <option value="Administrador">Administrador</option>
                   </select>
                 </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="new-user-password">Contraseña Inicial (PBKDF2 SHA-256)</label>
+                  <input
+                    id="new-user-password"
+                    type={showPassword ? 'text' : 'password'}
+                    className="form-input"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Mínimo 6 caracteres"
+                    minLength={6}
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="new-user-confirm-password">Confirmar Contraseña</label>
+                  <input
+                    id="new-user-confirm-password"
+                    type={showPassword ? 'text' : 'password'}
+                    className="form-input"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Repite la contraseña"
+                    minLength={6}
+                    required
+                  />
+                  {confirmPassword && password !== confirmPassword && (
+                    <p className="form-error">Las contraseñas no coinciden.</p>
+                  )}
+                  {confirmPassword && password === confirmPassword && password.length >= 6 && (
+                    <p className={styles.passwordMatch}>Las contraseñas coinciden.</p>
+                  )}
+                </div>
               </div>
-              <div className="form-group">
-                <label className="form-label">Contraseña Inicial (PBKDF2 SHA-256)</label>
-                <input
-                  type="password"
-                  className="form-input"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Mínimo 6 caracteres"
-                  required
-                />
+              <div className={styles.passwordToggleRow}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-pressed={showPassword}
+                >
+                  {showPassword ? (
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                      <line x1="1" y1="1" x2="23" y2="23" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  )}
+                  {showPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                </button>
               </div>
               <div className="flex gap-2">
                 <button type="submit" className="btn btn-primary btn-sm">Guardar Usuario</button>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
-                  onClick={() => setShowUserForm(false)}
+                  onClick={() => {
+                    setShowUserForm(false);
+                    resetUserForm();
+                  }}
                 >
                   Cerrar
                 </button>

@@ -10,7 +10,30 @@ import AdminPanel from './pages/AdminPanel';
 import { useAuth } from './store/authStore';
 
 export default function App() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div
+        className="spinner-center"
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <div className="spinner" />
+      </div>
+    );
+  }
+
+  const getHomeRoute = () => {
+    if (!isAuthenticated) return '/login';
+    if (user?.rol === 'Administrador') return '/admin';
+    if (user?.rol === 'Profesor') return '/gestion-avisos';
+    return '/cartelera';
+  };
 
   return (
     <div className="app-root">
@@ -18,8 +41,23 @@ export default function App() {
 
       <main>
         <Routes>
-          {/* Ruta pública */}
-          <Route path="/login" element={<Login />} />
+          {/* Ruta raíz explícita con redirección al home según rol o a login */}
+          <Route
+            path="/"
+            element={<Navigate to={getHomeRoute()} replace />}
+          />
+          <Route
+            index
+            element={<Navigate to={getHomeRoute()} replace />}
+          />
+
+          {/* Ruta pública con redirección si ya hay sesión activa */}
+          <Route
+            path="/login"
+            element={
+              isAuthenticated ? <Navigate to={getHomeRoute()} replace /> : <Login />
+            }
+          />
 
           {/* Rutas protegidas */}
           <Route
@@ -61,7 +99,7 @@ export default function App() {
           {/* Redirección por defecto */}
           <Route
             path="*"
-            element={<Navigate to={isAuthenticated ? "/cartelera" : "/login"} replace />}
+            element={<Navigate to={getHomeRoute()} replace />}
           />
         </Routes>
       </main>

@@ -38,4 +38,25 @@ describe('Login Page', () => {
     expect(cedulaInput.value).toBe('1234567');
     expect(passInput.value).toBe('Secret123!');
   });
+
+  it('redirige y no muestra el formulario de login si el usuario ya está autenticado', () => {
+    localStorage.setItem('access_token', 'fake_access_token');
+    localStorage.setItem(
+      'user',
+      JSON.stringify({ id_usuario: 3, nombre_completo: 'Willian Medina', rol: 'Padre' })
+    );
+
+    render(
+      <BrowserRouter>
+        <AuthProvider>
+          <Login />
+        </AuthProvider>
+      </BrowserRouter>
+    );
+
+    expect(screen.queryByLabelText(/Cédula de Identidad/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Iniciar Sesión/i })).not.toBeInTheDocument();
+
+    localStorage.clear();
+  });
 });

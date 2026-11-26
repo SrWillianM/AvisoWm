@@ -11,11 +11,32 @@
 import React, { createContext, useContext, useEffect, useReducer } from 'react';
 import client from '../api/client';
 
-// ── 1. Estado Inicial de la Aplicación ──
+// ── 1. Inicializador de Estado Sincrónico desde localStorage ──
+const getInitialState = () => {
+  try {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null;
+    const user = typeof window !== 'undefined' ? localStorage.getItem('user') : null;
+    if (token && user) {
+      return {
+        user: JSON.parse(user),
+        isAuthenticated: true,
+        loading: false,
+      };
+    }
+  } catch {
+    if (typeof window !== 'undefined') localStorage.clear();
+  }
+  return {
+    user: null,
+    isAuthenticated: false,
+    loading: false,
+  };
+};
+
 const initialState = {
-  user: null,              // Objeto con id_usuario, nombre_completo, rol
-  isAuthenticated: false,  // Booleano para control de guardias de rutas protegidas
-  loading: true,           // Flag para evitar parpadeos visuales durante la verificación inicial
+  user: null,
+  isAuthenticated: false,
+  loading: false,
 };
 
 // ── 2. Tipos de Acciones (Actions) ──
@@ -36,7 +57,7 @@ function authReducer(state, action) {
         loading: false,
       };
     case AUTH_ACTIONS.LOGOUT:
-      return { ...initialState, loading: false };
+      return { user: null, isAuthenticated: false, loading: false };
     case AUTH_ACTIONS.SET_LOADING:
       return { ...state, loading: action.payload };
     default:
@@ -52,23 +73,27 @@ const AuthContext = createContext(null);
  * Envuelve a toda la aplicación en `App.jsx` para distribuir el estado global.
  */
 export function AuthProvider({ children }) {
-  const [state, dispatch] = useReducer(authReducer, initialState);
+  const [state, dispatch] = useReducer(authReducer, null, getInitialState);
 
-  // Efecto de Hidratación: al cargar la página o refrescar F5, recupera la sesión activa
+  // Efecto de Sincronización: por si el almacenamiento local cambia en otra pestaña
   useEffect(() => {
-    const token = localStorage.getItem('access_token');
-    const user = localStorage.getItem('user');
-    if (token && user) {
-      try {
-        dispatch({ type: AUTH_ACTIONS.LOGIN_SUCCESS, payload: JSON.parse(user) });
-      } catch {
-        // En caso de datos corruptos en el almacenamiento local, limpia y resetea
-        localStorage.clear();
+    const handleStorageChange = () => {
+      const token = localStorage.getItem('access_token');
+      const user = localStorage.getItem('user');
+      if (token && user) {
+        try {
+          dispatch({ type: AUTH_ACTIONS.LOGIN_SUCCESS, payload: JSON.parse(user) });
+        } catch {
+          localStorage.clear();
+          dispatch({ type: AUTH_ACTIONS.LOGOUT });
+        }
+      } else {
         dispatch({ type: AUTH_ACTIONS.LOGOUT });
       }
-    } else {
-      dispatch({ type: AUTH_ACTIONS.SET_LOADING, payload: false });
-    }
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
   }, []);
 
   /**

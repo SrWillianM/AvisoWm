@@ -333,8 +333,12 @@ export default function GestionAvisos() {
                   type="time"
                   className="form-input"
                   value={fechaFinTime}
-                  onChange={(e) => setFechaFinTime(e.target.value)}
-                  disabled={!fechaFinDate}
+                  onChange={(e) => {
+                    setFechaFinTime(e.target.value);
+                    if (!fechaFinDate) {
+                      setFechaFinDate(fechaInicioDate || toLocalDateStr(new Date()));
+                    }
+                  }}
                 />
               </div>
             </div>

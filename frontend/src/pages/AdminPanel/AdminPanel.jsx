@@ -6,7 +6,9 @@ import styles from './AdminPanel.module.css';
 
 export default function AdminPanel() {
   const [tabActiva, setTabActiva] = useState('usuarios'); // 'usuarios' | 'cursos'
-  const [usuarios, setUsuarios] = useState([]);
+  const [usuariosActivos, setUsuariosActivos] = useState([]);
+  const [usuariosEliminados, setUsuariosEliminados] = useState([]);
+  const [verEliminados, setVerEliminados] = useState(false);
   const [cursos, setCursos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState({ text: '', type: '' });
@@ -31,12 +33,17 @@ export default function AdminPanel() {
   const cargarDatos = async () => {
     try {
       setLoading(true);
-      const [uRes, cRes] = await Promise.all([
-        client.get('/usuarios/'),
+      const [uActRes, uElimRes, cRes] = await Promise.all([
+        client.get('/usuarios/?is_active=true'),
+        client.get('/usuarios/?is_active=false'),
         client.get('/cursos/'),
       ]);
-      setUsuarios(uRes.data.results || uRes.data);
-      setCursos(cRes.data.results || cRes.data);
+      const activos = uActRes.data.results || uActRes.data || [];
+      const eliminados = uElimRes.data.results || uElimRes.data || [];
+      setUsuariosActivos(Array.isArray(activos) ? activos : []);
+      setUsuariosEliminados(Array.isArray(eliminados) ? eliminados : []);
+      const cursosData = cRes.data.results || cRes.data || [];
+      setCursos(Array.isArray(cursosData) ? cursosData : []);
     } catch {
       setFeedback({ text: 'Error al sincronizar con el backend.', type: 'error' });
     } finally {
@@ -76,7 +83,8 @@ export default function AdminPanel() {
         rol,
         password,
       });
-      setUsuarios((prev) => [data, ...prev]);
+      setUsuariosActivos((prev) => [data, ...prev]);
+      setVerEliminados(false);
       setFeedback({ text: `Usuario ${data.nombre_completo} creado con éxito.`, type: 'success' });
       setShowUserForm(false);
       resetUserForm();
@@ -113,18 +121,38 @@ export default function AdminPanel() {
   };
 
   const handleEliminarUsuario = async (idUsuario, nombre) => {
-    if (!window.confirm(`¿Seguro que desea eliminar al usuario ${nombre}?`)) return;
+    if (!window.confirm(`¿Seguro que desea dar de baja al usuario ${nombre}? Sus datos e historial se conservarán.`)) return;
     try {
       await client.delete(`/usuarios/${idUsuario}/`);
-      setUsuarios((prev) => prev.filter((u) => u.id_usuario !== idUsuario));
-      setFeedback({ text: `Usuario ${nombre} eliminado.`, type: 'success' });
+      const usuarioEliminado = usuariosActivos.find((u) => u.id_usuario === idUsuario);
+      setUsuariosActivos((prev) => prev.filter((u) => u.id_usuario !== idUsuario));
+      if (usuarioEliminado) {
+        setUsuariosEliminados((prev) => [{ ...usuarioEliminado, is_active: false }, ...prev]);
+      }
+      setFeedback({ text: `Usuario ${nombre} dado de baja.`, type: 'success' });
     } catch (err) {
       setFeedback({
-        text: err.response?.data?.detail || 'No se pudo eliminar el usuario.',
+        text: err.response?.data?.detail || 'No se pudo dar de baja al usuario.',
         type: 'error',
       });
     }
   };
+
+  const handleRestaurarUsuario = async (idUsuario, nombre) => {
+    try {
+      const { data } = await client.patch(`/usuarios/${idUsuario}/`, { is_active: true });
+      setUsuariosEliminados((prev) => prev.filter((u) => u.id_usuario !== idUsuario));
+      setUsuariosActivos((prev) => [data, ...prev]);
+      setFeedback({ text: `Usuario ${nombre} restaurado con éxito.`, type: 'success' });
+    } catch (err) {
+      setFeedback({
+        text: err.response?.data?.detail || 'No se pudo restaurar al usuario.',
+        type: 'error',
+      });
+    }
+  };
+
+  const listaUsuariosVisible = verEliminados ? usuariosEliminados : usuariosActivos;
 
   return (
     <div className="page-container">
@@ -142,7 +170,7 @@ export default function AdminPanel() {
           className={`tab ${tabActiva === 'usuarios' ? 'active' : ''}`}
           onClick={() => setTabActiva('usuarios')}
         >
-          Usuarios & Roles ({usuarios.length})
+          Usuarios & Roles ({usuariosActivos.length})
         </button>
         <button
           className={`tab ${tabActiva === 'cursos' ? 'active' : ''}`}
@@ -157,21 +185,39 @@ export default function AdminPanel() {
       ) : tabActiva === 'usuarios' ? (
         /* PESTAÑA 1: GESTIÓN DE USUARIOS */
         <section>
-          <div className="flex justify-between items-center mb-4">
-            <h2 className="page-subtitle" style={{ margin: 0 }}>Cuentas de Usuarios Institucionales</h2>
-            <button
-              className="btn btn-primary btn-sm"
-              onClick={() => {
-                if (showUserForm) {
+          <div className={styles.sectionHeader}>
+            <h2 className="page-subtitle" style={{ margin: 0 }}>
+              {verEliminados ? 'Usuarios Dados de Baja' : 'Cuentas de Usuarios Activas'}
+            </h2>
+            <div className={styles.headerActions}>
+              <button
+                type="button"
+                className={`btn btn-sm ${verEliminados ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => {
+                  setVerEliminados((prev) => !prev);
                   setShowUserForm(false);
-                  resetUserForm();
-                } else {
-                  setShowUserForm(true);
-                }
-              }}
-            >
-              {showUserForm ? 'Cancelar' : '+ Registrar Usuario'}
-            </button>
+                }}
+              >
+                {verEliminados
+                  ? `Ver activos (${usuariosActivos.length})`
+                  : `Ver eliminados (${usuariosEliminados.length})`}
+              </button>
+              {!verEliminados && (
+                <button
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    if (showUserForm) {
+                      setShowUserForm(false);
+                      resetUserForm();
+                    } else {
+                      setShowUserForm(true);
+                    }
+                  }}
+                >
+                  {showUserForm ? 'Cancelar' : '+ Registrar Usuario'}
+                </button>
+              )}
+            </div>
           </div>
 
           {showUserForm && (
@@ -295,41 +341,69 @@ export default function AdminPanel() {
             </form>
           )}
 
-          <div className={styles.tableCard}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>Nombre Completo</th>
-                  <th>Cédula</th>
-                  <th>Correo</th>
-                  <th>Rol</th>
-                  <th>Fecha Alta</th>
-                  <th style={{ textAlign: 'right' }}>Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                {usuarios.map((u) => (
-                  <tr key={u.id_usuario}>
-                    <td><strong>{u.nombre_completo}</strong></td>
-                    <td className="text-sm">{u.cedula}</td>
-                    <td className="text-sm text-muted">{u.correo || '—'}</td>
-                    <td><BadgeRol rol={u.rol} /></td>
-                    <td className="text-xs text-muted">
-                      {new Date(u.fecha_registro).toLocaleDateString('es-PY')}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <button
-                        className="btn btn-danger btn-sm"
-                        onClick={() => handleEliminarUsuario(u.id_usuario, u.nombre_completo)}
-                      >
-                        Eliminar
-                      </button>
-                    </td>
+          {listaUsuariosVisible.length === 0 ? (
+            <div className="empty-state">
+              <p>
+                {verEliminados
+                  ? 'No hay usuarios dados de baja.'
+                  : 'No hay usuarios activos registrados.'}
+              </p>
+            </div>
+          ) : (
+            <div className={styles.tableCard}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>Nombre Completo</th>
+                    <th>Cédula</th>
+                    <th>Correo</th>
+                    <th>Rol</th>
+                    <th>Fecha Alta</th>
+                    <th style={{ textAlign: 'right' }}>Acción</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {listaUsuariosVisible.map((u) => (
+                    <tr key={u.id_usuario} className={verEliminados ? styles.rowInactiva : ''}>
+                      <td>
+                        <strong>{u.nombre_completo}</strong>
+                        {verEliminados && (
+                          <div>
+                            <span className="badge badge-danger" style={{ marginTop: '4px' }}>
+                              Dado de baja
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                      <td className="text-sm">{u.cedula}</td>
+                      <td className="text-sm text-muted">{u.correo || '—'}</td>
+                      <td><BadgeRol rol={u.rol} /></td>
+                      <td className="text-xs text-muted">
+                        {new Date(u.fecha_registro).toLocaleDateString('es-PY')}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        {verEliminados ? (
+                          <button
+                            className="btn btn-success btn-sm"
+                            onClick={() => handleRestaurarUsuario(u.id_usuario, u.nombre_completo)}
+                          >
+                            Restaurar
+                          </button>
+                        ) : (
+                          <button
+                            className="btn btn-danger btn-sm"
+                            onClick={() => handleEliminarUsuario(u.id_usuario, u.nombre_completo)}
+                          >
+                            Eliminar
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       ) : (
         /* PESTAÑA 2: CATÁLOGO DE CURSOS Y SECCIONES */

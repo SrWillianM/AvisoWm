@@ -39,6 +39,7 @@ class UsuarioSerializer(serializers.ModelSerializer):
             "cedula",
             "correo",
             "rol",
+            "is_active",
             "fecha_registro",
             "password",
         ]

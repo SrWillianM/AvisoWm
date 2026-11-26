@@ -36,11 +36,12 @@ export default function Cartelera() {
     }
   };
 
-  // 2. Cargar avisos desde el endpoint
+  // 2. Cargar avisos vigentes desde el endpoint
   const cargarAvisos = async () => {
     try {
       setLoading(true);
-      const res = await client.get('/avisos/');
+      const endpoint = isPadre ? '/avisos/' : '/avisos/?vigentes=true';
+      const res = await client.get(endpoint);
       const dataAvisos = res.data.results || res.data;
       setAvisos(Array.isArray(dataAvisos) ? dataAvisos : []);
     } catch (err) {

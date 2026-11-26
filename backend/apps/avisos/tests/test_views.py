@@ -139,6 +139,67 @@ class TestCP05CarteleraPadre:
         assert "Otro curso" not in titulos
         assert "Desactivado" not in titulos
 
+    def test_padre_no_ve_avisos_programados_ni_expirados(self, padre_client, admin_user, profesor_client):
+        """Padre no ve avisos con fecha_inicio futura ni con fecha_fin vencida; Admin sí los ve en gestión."""
+        from datetime import timedelta
+        from django.utils import timezone
+
+        ahora = timezone.now()
+        # Aviso vigente (empezó hace 1 hora, vence mañana)
+        Aviso.objects.create(
+            titulo="Vigente", contenido="Visible",
+            tipo_aviso="General", id_autor=admin_user, id_curso=None,
+            fecha_inicio=ahora - timedelta(hours=1),
+            fecha_fin=ahora + timedelta(days=1),
+        )
+        # Aviso programado (empieza mañana)
+        Aviso.objects.create(
+            titulo="Programado", contenido="Futuro",
+            tipo_aviso="General", id_autor=admin_user, id_curso=None,
+            fecha_inicio=ahora + timedelta(days=1),
+            fecha_fin=ahora + timedelta(days=5),
+        )
+        # Aviso expirado (venció hace 1 hora)
+        Aviso.objects.create(
+            titulo="Expirado", contenido="Pasado",
+            tipo_aviso="General", id_autor=admin_user, id_curso=None,
+            fecha_inicio=ahora - timedelta(days=2),
+            fecha_fin=ahora - timedelta(hours=1),
+        )
+
+        # Padre solo ve el vigente
+        res_padre = padre_client.get(self.url).json()["results"]
+        titulos_padre = [a["titulo"] for a in res_padre]
+        assert "Vigente" in titulos_padre
+        assert "Programado" not in titulos_padre
+        assert "Expirado" not in titulos_padre
+
+        # Docente en gestión ve todos los activos incluyendo el expirado (con esta_expirado=True)
+        res_prof = profesor_client.get(self.url).json()["results"]
+        mapa_prof = {a["titulo"]: a for a in res_prof}
+        assert mapa_prof["Vigente"]["esta_expirado"] is False
+        assert mapa_prof["Expirado"]["esta_expirado"] is True
+        assert mapa_prof["Programado"]["esta_programado"] is True
+
+    def test_validacion_fecha_fin_anterior_a_inicio(self, admin_client):
+        """No permite crear aviso si fecha_fin < fecha_inicio."""
+        from datetime import timedelta
+        from django.utils import timezone
+
+        ahora = timezone.now()
+        res = admin_client.post(
+            self.url,
+            {
+                "titulo": "Fechas inválidas",
+                "contenido": "Error",
+                "tipo_aviso": "General",
+                "fecha_inicio": (ahora + timedelta(days=2)).isoformat(),
+                "fecha_fin": (ahora + timedelta(days=1)).isoformat(),
+            },
+            format="json",
+        )
+        assert res.status_code == status.HTTP_400_BAD_REQUEST
+
 
 # ===========================================================================
 # CP-07: Edición / Baja Lógica de Aviso (RF-07)

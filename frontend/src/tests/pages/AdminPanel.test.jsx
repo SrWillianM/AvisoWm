@@ -8,6 +8,7 @@ vi.mock('../../api/client', () => ({
   default: {
     get: vi.fn(),
     post: vi.fn(),
+    patch: vi.fn(),
     delete: vi.fn(),
   },
 }));
@@ -16,8 +17,35 @@ describe('AdminPanel — Creación de usuarios', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     client.get.mockImplementation((url) => {
-      if (url === '/usuarios/') {
-        return Promise.resolve({ data: [] });
+      if (url === '/usuarios/?is_active=true' || url === '/usuarios/') {
+        return Promise.resolve({
+          data: [
+            {
+              id_usuario: 2,
+              nombre_completo: 'Prof. Activo',
+              cedula: '2222222',
+              correo: null,
+              rol: 'Profesor',
+              is_active: true,
+              fecha_registro: '2026-11-01T10:00:00Z',
+            },
+          ],
+        });
+      }
+      if (url === '/usuarios/?is_active=false') {
+        return Promise.resolve({
+          data: [
+            {
+              id_usuario: 9,
+              nombre_completo: 'Usuario Eliminado',
+              cedula: '9999999',
+              correo: null,
+              rol: 'Padre',
+              is_active: false,
+              fecha_registro: '2026-10-15T10:00:00Z',
+            },
+          ],
+        });
       }
       if (url === '/cursos/') {
         return Promise.resolve({ data: [] });
@@ -118,5 +146,37 @@ describe('AdminPanel — Creación de usuarios', () => {
     });
 
     expect(await screen.findByText(/Usuario Ana Gómez creado con éxito\./i)).toBeInTheDocument();
+  });
+
+  it('permite consultar la lista de usuarios eliminados y restaurarlos', async () => {
+    client.patch.mockResolvedValueOnce({
+      data: {
+        id_usuario: 9,
+        nombre_completo: 'Usuario Eliminado',
+        cedula: '9999999',
+        correo: null,
+        rol: 'Padre',
+        is_active: true,
+        fecha_registro: '2026-10-15T10:00:00Z',
+      },
+    });
+
+    render(<AdminPanel />);
+
+    expect(await screen.findByText('Prof. Activo')).toBeInTheDocument();
+    expect(screen.queryByText('Usuario Eliminado')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Ver eliminados \(1\)/i }));
+
+    expect(await screen.findByText('Usuario Eliminado')).toBeInTheDocument();
+    expect(screen.getByText('Dado de baja')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Restaurar/i }));
+
+    await waitFor(() => {
+      expect(client.patch).toHaveBeenCalledWith('/usuarios/9/', { is_active: true });
+    });
+
+    expect(await screen.findByText(/Usuario Usuario Eliminado restaurado con éxito\./i)).toBeInTheDocument();
   });
 });

@@ -5,6 +5,7 @@ Seguridad: RBAC estricto, mitigación de BOLA y segmentación de datos a nivel O
 """
 
 from django.db.models import Q
+from django.utils import timezone
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 
@@ -78,29 +79,34 @@ class AvisoListCreateView(generics.ListCreateAPIView):
         al traer en un solo JOIN los datos del autor y del curso referenciado.
         """
         user = self.request.user
+        ahora = timezone.now()
         qs = Aviso.objects.select_related("id_autor", "id_curso")
 
-        # 1. Administrador: Visión global de auditoría (incluye dados de baja)
-        if user.rol == "Administrador":
-            return qs
+        # Filtro de vigencia real: activo, ya alcanzó fecha_inicio y no ha superado fecha_fin
+        vigencia_q = Q(estado_activo=True, fecha_inicio__lte=ahora) & (
+            Q(fecha_fin__isnull=True) | Q(fecha_fin__gte=ahora)
+        )
 
-        # 2. Padre: Segmentación estricta en base de datos (RN-04)
+        # 1. Padre: Segmentación estricta en base de datos (RN-04) + ventana de vigencia
         if user.rol == "Padre":
-            # Extrae los IDs de curso a los que está vinculado este padre en `padre_curso`
             cursos_ids = PadreCurso.objects.filter(
                 id_usuario=user
             ).values_list("id_curso", flat=True)
 
-            # Aplica operador lógico OR en SQL:
-            # WHERE estado_activo = TRUE AND (tipo_aviso = 'General' OR id_curso IN (...))
-            return qs.filter(
-                estado_activo=True,
-            ).filter(
+            return qs.filter(vigencia_q).filter(
                 Q(tipo_aviso="General") | Q(id_curso__in=cursos_ids)
             )
 
-        # 3. Profesor: Avisos vigentes del colegio
-        return qs.filter(estado_activo=True)
+        # Si el frontend pide vista cartelera (`?vigentes=true`), aplica vigencia también para Admin/Profesor
+        if self.request.query_params.get("vigentes") == "true":
+            return qs.filter(vigencia_q)
+
+        # 2. Administrador en Gestión de Avisos: Visión global (vigentes, programados, expirados e inactivos)
+        if user.rol == "Administrador":
+            return qs
+
+        # 3. Profesor en Gestión de Avisos: Avisos vigentes/expirados + sus propios avisos desactivados
+        return qs.filter(Q(estado_activo=True) | Q(id_autor=user))
 
     def perform_create(self, serializer):
         """

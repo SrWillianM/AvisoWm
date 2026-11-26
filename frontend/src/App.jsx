@@ -6,6 +6,7 @@ import Login from './pages/Login';
 import Cartelera from './pages/Cartelera';
 import GestionAvisos from './pages/GestionAvisos';
 import Directorio from './pages/Directorio';
+import Soporte from './pages/Soporte';
 import AdminPanel from './pages/AdminPanel';
 import { useAuth } from './store/authStore';
 
@@ -79,12 +80,26 @@ export default function App() {
           />
 
           <Route
-            path="/contactos-y-soporte"
+            path="/directorio"
             element={
               <ProtectedRoute>
                 <Directorio />
               </ProtectedRoute>
             }
+          />
+
+          <Route
+            path="/soporte"
+            element={
+              <ProtectedRoute>
+                <Soporte />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/contactos-y-soporte"
+            element={<Navigate to="/directorio" replace />}
           />
 
           <Route

@@ -103,9 +103,9 @@ a:hover { text-decoration: underline; }
   padding: var(--space-6) var(--space-4);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 768px) {
   .page-container {
-    padding: var(--space-4) var(--space-3) 80px;
+    padding: var(--space-4) var(--space-3) 84px;
   }
 }
 

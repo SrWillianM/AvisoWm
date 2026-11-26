@@ -4,6 +4,24 @@ import LoadingSpinner from '../../components/LoadingSpinner';
 import { useAuth } from '../../store/authStore';
 import styles from './GestionAvisos.module.css';
 
+// Helpers para manejo de fecha y hora local en inputs HTML
+const pad2 = (n) => String(n).padStart(2, '0');
+const toLocalDateStr = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const toLocalTimeStr = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+
+const formatFechaHora = (iso) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('es-PY', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
 export default function GestionAvisos() {
   const { user } = useAuth();
   const [avisos, setAvisos] = useState([]);
@@ -12,15 +30,21 @@ export default function GestionAvisos() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-
-  // Estado del formulario
-  const [titulo, setTitulo] = useState('');
-  const [contenido, setContenido] = useState('');
-  const [tipoAviso, setTipoAviso] = useState(user?.rol === 'Administrador' ? 'General' : 'Especifico');
-  const [idCurso, setIdCurso] = useState('');
-  const [editingId, setEditingId] = useState(null);
+  const [tabLista, setTabLista] = useState('vigentes'); // 'vigentes' | 'expirados'
 
   const isAdmin = user?.rol === 'Administrador';
+
+  // Estado del formulario
+  const ahoraInit = new Date();
+  const [titulo, setTitulo] = useState('');
+  const [contenido, setContenido] = useState('');
+  const [tipoAviso, setTipoAviso] = useState(isAdmin ? 'General' : 'Especifico');
+  const [idCurso, setIdCurso] = useState('');
+  const [fechaInicioDate, setFechaInicioDate] = useState(toLocalDateStr(ahoraInit));
+  const [fechaInicioTime, setFechaInicioTime] = useState(toLocalTimeStr(ahoraInit));
+  const [fechaFinDate, setFechaFinDate] = useState('');
+  const [fechaFinTime, setFechaFinTime] = useState('23:59');
+  const [editingId, setEditingId] = useState(null);
 
   const cargarDatos = async () => {
     try {
@@ -30,10 +54,10 @@ export default function GestionAvisos() {
         client.get('/cursos/'),
       ]);
       const listAvisos = avisosRes.data.results || avisosRes.data;
-      setAvisos(listAvisos);
+      setAvisos(Array.isArray(listAvisos) ? listAvisos : []);
       const listCursos = cursosRes.data.results || cursosRes.data;
-      setCursos(listCursos);
-    } catch (err) {
+      setCursos(Array.isArray(listCursos) ? listCursos : []);
+    } catch {
       setError('Error al cargar datos del servidor.');
     } finally {
       setLoading(false);
@@ -45,10 +69,15 @@ export default function GestionAvisos() {
   }, []);
 
   const limpiarFormulario = () => {
+    const ahora = new Date();
     setTitulo('');
     setContenido('');
     setTipoAviso(isAdmin ? 'General' : 'Especifico');
     setIdCurso('');
+    setFechaInicioDate(toLocalDateStr(ahora));
+    setFechaInicioTime(toLocalTimeStr(ahora));
+    setFechaFinDate('');
+    setFechaFinTime('23:59');
     setEditingId(null);
   };
 
@@ -56,15 +85,34 @@ export default function GestionAvisos() {
     e.preventDefault();
     setError('');
     setSuccess('');
-    setSubmitting(true);
+
+    if (!fechaInicioDate) {
+      setError('Debe indicar la fecha de inicio de publicación.');
+      return;
+    }
+
+    const inicioLocal = new Date(`${fechaInicioDate}T${fechaInicioTime || '00:00'}:00`);
+    let finIso = null;
+
+    if (fechaFinDate) {
+      const finLocal = new Date(`${fechaFinDate}T${fechaFinTime || '23:59'}:00`);
+      if (finLocal < inicioLocal) {
+        setError('La fecha y hora de fin no puede ser anterior a la fecha de inicio.');
+        return;
+      }
+      finIso = finLocal.toISOString();
+    }
 
     const payload = {
       titulo,
       contenido,
       tipo_aviso: tipoAviso,
       id_curso: tipoAviso === 'Especifico' && idCurso ? parseInt(idCurso, 10) : null,
+      fecha_inicio: inicioLocal.toISOString(),
+      fecha_fin: finIso,
     };
 
+    setSubmitting(true);
     try {
       if (editingId) {
         await client.patch(`/avisos/${editingId}/`, payload);
@@ -77,6 +125,7 @@ export default function GestionAvisos() {
       await cargarDatos();
     } catch (err) {
       const msg =
+        err.response?.data?.fecha_fin?.[0] ||
         err.response?.data?.tipo_aviso?.[0] ||
         err.response?.data?.id_curso?.[0] ||
         err.response?.data?.detail ||
@@ -93,6 +142,24 @@ export default function GestionAvisos() {
     setContenido(aviso.contenido);
     setTipoAviso(aviso.tipo_aviso);
     setIdCurso(aviso.id_curso ? String(aviso.id_curso) : '');
+
+    const dInicio = new Date(aviso.fecha_inicio || aviso.fecha_publicacion);
+    if (!isNaN(dInicio.getTime())) {
+      setFechaInicioDate(toLocalDateStr(dInicio));
+      setFechaInicioTime(toLocalTimeStr(dInicio));
+    }
+
+    if (aviso.fecha_fin) {
+      const dFin = new Date(aviso.fecha_fin);
+      if (!isNaN(dFin.getTime())) {
+        setFechaFinDate(toLocalDateStr(dFin));
+        setFechaFinTime(toLocalTimeStr(dFin));
+      }
+    } else {
+      setFechaFinDate('');
+      setFechaFinTime('23:59');
+    }
+
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -108,10 +175,24 @@ export default function GestionAvisos() {
             : a
         )
       );
-    } catch (err) {
+    } catch {
       setError('No se pudo modificar el estado del aviso.');
     }
   };
+
+  const esExpirado = (av) => {
+    if (typeof av.esta_expirado === 'boolean') return av.esta_expirado;
+    return Boolean(av.fecha_fin && new Date(av.fecha_fin) < new Date());
+  };
+
+  const esProgramado = (av) => {
+    if (typeof av.esta_programado === 'boolean') return av.esta_programado;
+    return Boolean(av.fecha_inicio && new Date(av.fecha_inicio) > new Date());
+  };
+
+  const avisosVigentes = avisos.filter((av) => !esExpirado(av));
+  const avisosExpirados = avisos.filter((av) => esExpirado(av));
+  const listaVisible = tabLista === 'expirados' ? avisosExpirados : avisosVigentes;
 
   return (
     <div className="page-container">
@@ -191,6 +272,74 @@ export default function GestionAvisos() {
             )}
           </div>
 
+          {/* Fechas y horas de publicación y vencimiento */}
+          <div className={styles.twoCols}>
+            <div className="form-group">
+              <label className="form-label" htmlFor="fechaInicioDate">Inicio de Publicación</label>
+              <div className={styles.dateTimeRow}>
+                <input
+                  id="fechaInicioDate"
+                  type="date"
+                  className="form-input"
+                  value={fechaInicioDate}
+                  onChange={(e) => setFechaInicioDate(e.target.value)}
+                  required
+                />
+                <input
+                  id="fechaInicioTime"
+                  aria-label="Hora de inicio"
+                  type="time"
+                  className="form-input"
+                  value={fechaInicioTime}
+                  onChange={(e) => setFechaInicioTime(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="form-group">
+              <div className={styles.labelRow}>
+                <label className="form-label" htmlFor="fechaFinDate" style={{ marginBottom: 0 }}>
+                  Fin de Vigencia (Opcional)
+                </label>
+                {fechaFinDate && (
+                  <button
+                    type="button"
+                    className={styles.clearDateBtn}
+                    onClick={() => {
+                      setFechaFinDate('');
+                      setFechaFinTime('23:59');
+                    }}
+                  >
+                    Sin vencimiento
+                  </button>
+                )}
+              </div>
+              <div className={styles.dateTimeRow}>
+                <input
+                  id="fechaFinDate"
+                  type="date"
+                  className="form-input"
+                  value={fechaFinDate}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFechaFinDate(val);
+                    if (val && !fechaFinTime) setFechaFinTime('23:59');
+                  }}
+                />
+                <input
+                  id="fechaFinTime"
+                  aria-label="Hora de fin"
+                  type="time"
+                  className="form-input"
+                  value={fechaFinTime}
+                  onChange={(e) => setFechaFinTime(e.target.value)}
+                  disabled={!fechaFinDate}
+                />
+              </div>
+            </div>
+          </div>
+
           <div className="flex gap-2 mt-4">
             <button type="submit" className="btn btn-primary btn-sm" disabled={submitting}>
               {submitting ? <span className="spinner" /> : editingId ? 'Guardar Cambios' : 'Publicar'}
@@ -204,22 +353,41 @@ export default function GestionAvisos() {
         </form>
       </section>
 
-      {/* Listado para Administrador / Profesor */}
+      {/* Paneles Vigentes vs Expirados */}
       <section className="mt-6">
-        <h2 className="page-subtitle">Avisos Emitidos</h2>
+        <div className="tabs">
+          <button
+            type="button"
+            className={`tab ${tabLista === 'vigentes' ? 'active' : ''}`}
+            onClick={() => setTabLista('vigentes')}
+          >
+            Avisos Vigentes ({avisosVigentes.length})
+          </button>
+          <button
+            type="button"
+            className={`tab ${tabLista === 'expirados' ? 'active' : ''}`}
+            onClick={() => setTabLista('expirados')}
+          >
+            Avisos Expirados ({avisosExpirados.length})
+          </button>
+        </div>
 
         {loading ? (
           <LoadingSpinner />
-        ) : avisos.length === 0 ? (
+        ) : listaVisible.length === 0 ? (
           <div className="empty-state">
-            <p>No se encontraron avisos registrados.</p>
+            <p>
+              {tabLista === 'expirados'
+                ? 'No hay avisos expirados.'
+                : 'No hay avisos vigentes o programados.'}
+            </p>
           </div>
         ) : (
           <div className={styles.tableCard}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Fecha</th>
+                  <th>Vigencia</th>
                   <th>Tipo</th>
                   <th>Título</th>
                   <th>Alcance</th>
@@ -228,47 +396,63 @@ export default function GestionAvisos() {
                 </tr>
               </thead>
               <tbody>
-                {avisos.map((av) => (
-                  <tr key={av.id_aviso} className={!av.estado_activo ? styles.rowInactiva : ''}>
-                    <td className="text-xs text-muted">
-                      {new Date(av.fecha_publicacion).toLocaleDateString('es-PY')}
-                    </td>
-                    <td>
-                      <span className={`badge ${av.tipo_aviso === 'General' ? 'badge-primary' : 'badge-success'}`}>
-                        {av.tipo_aviso}
-                      </span>
-                    </td>
-                    <td className={styles.cellTitulo}>
-                      <strong>{av.titulo}</strong>
-                    </td>
-                    <td className="text-sm">
-                      {av.tipo_aviso === 'General' ? 'Institucional' : av.curso_nombre || `Curso #${av.id_curso}`}
-                    </td>
-                    <td>
-                      <span className={`badge ${av.estado_activo ? 'badge-success' : 'badge-danger'}`}>
-                        {av.estado_activo ? 'Activo' : 'Inactivo'}
-                      </span>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <div className="flex gap-2" style={{ justifyContent: 'flex-end' }}>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => handleEditar(av)}
-                        >
-                          Editar
-                        </button>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${av.estado_activo ? 'btn-danger' : 'btn-success'}`}
-                          onClick={() => handleToggleEstado(av)}
-                        >
-                          {av.estado_activo ? 'Desactivar' : 'Activar'}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {listaVisible.map((av) => {
+                  const expirado = esExpirado(av);
+                  const programado = !expirado && esProgramado(av);
+                  return (
+                    <tr
+                      key={av.id_aviso}
+                      className={!av.estado_activo || expirado ? styles.rowInactiva : ''}
+                    >
+                      <td className="text-xs text-muted">
+                        <div>Inicio: {formatFechaHora(av.fecha_inicio || av.fecha_publicacion)}</div>
+                        <div>Fin: {av.fecha_fin ? formatFechaHora(av.fecha_fin) : 'Sin vencimiento'}</div>
+                      </td>
+                      <td>
+                        <span className={`badge ${av.tipo_aviso === 'General' ? 'badge-primary' : 'badge-success'}`}>
+                          {av.tipo_aviso}
+                        </span>
+                      </td>
+                      <td className={styles.cellTitulo}>
+                        <strong>{av.titulo}</strong>
+                      </td>
+                      <td className="text-sm">
+                        {av.tipo_aviso === 'General' ? 'Institucional' : av.curso_nombre || `Curso #${av.id_curso}`}
+                      </td>
+                      <td>
+                        {expirado ? (
+                          <span className="badge badge-danger">Expirado</span>
+                        ) : !av.estado_activo ? (
+                          <span className="badge badge-danger">Inactivo</span>
+                        ) : programado ? (
+                          <span className="badge badge-warning">Programado</span>
+                        ) : (
+                          <span className="badge badge-success">Activo</span>
+                        )}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div className="flex gap-2" style={{ justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => handleEditar(av)}
+                          >
+                            {expirado ? 'Reprogramar' : 'Editar'}
+                          </button>
+                          {!expirado && (
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${av.estado_activo ? 'btn-danger' : 'btn-success'}`}
+                              onClick={() => handleToggleEstado(av)}
+                            >
+                              {av.estado_activo ? 'Desactivar' : 'Activar'}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

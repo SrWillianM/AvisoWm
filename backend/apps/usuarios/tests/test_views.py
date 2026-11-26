@@ -110,6 +110,37 @@ class TestCP02CRUDUsuarios:
         profesor_user.refresh_from_db()
         assert profesor_user.nombre_completo == "Profesor Editado"
 
+    def test_admin_baja_logica_y_restauracion_usuario(self, admin_client, api_client, profesor_user):
+        """DELETE realiza baja lógica (is_active=False); aparece en ?is_active=false y puede restaurarse."""
+        url_detail = reverse("usuario-detail", kwargs={"id_usuario": profesor_user.id_usuario})
+
+        # Baja lógica
+        res_del = admin_client.delete(url_detail)
+        assert res_del.status_code == status.HTTP_204_NO_CONTENT
+        profesor_user.refresh_from_db()
+        assert profesor_user.is_active is False
+
+        # Usuario dado de baja no puede iniciar sesión
+        res_login = api_client.post(
+            reverse("auth-login"),
+            {"cedula": profesor_user.cedula, "password": "TestPass2026!"},
+            format="json",
+        )
+        assert res_login.status_code == status.HTTP_400_BAD_REQUEST
+
+        # Aparece en la lista de eliminados (?is_active=false) y no en activos (?is_active=true)
+        res_inactivos = admin_client.get(f"{self.url}?is_active=false").json()["results"]
+        assert any(u["id_usuario"] == profesor_user.id_usuario for u in res_inactivos)
+
+        res_activos = admin_client.get(f"{self.url}?is_active=true").json()["results"]
+        assert all(u["id_usuario"] != profesor_user.id_usuario for u in res_activos)
+
+        # Restauración con PATCH
+        res_restore = admin_client.patch(url_detail, {"is_active": True}, format="json")
+        assert res_restore.status_code == status.HTTP_200_OK
+        profesor_user.refresh_from_db()
+        assert profesor_user.is_active is True
+
 
 # ===========================================================================
 # CP-13: Seguridad PBKDF2 (RNF-04)

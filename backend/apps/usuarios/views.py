@@ -78,28 +78,50 @@ class LoginView(APIView):
 
 class UsuarioListCreateView(generics.ListCreateAPIView):
     """
-    GET /api/usuarios/ — Lista todos los usuarios ordenados por fecha de registro.
+    GET /api/usuarios/ — Lista usuarios ordenados por fecha de registro (soporta ?is_active=true/false).
     POST /api/usuarios/ — Da de alta una nueva cuenta institucional (Admin).
     """
 
-    queryset = Usuario.objects.all().order_by("-fecha_registro")
     serializer_class = UsuarioSerializer
     permission_classes = [EsAdministrador]
+
+    def get_queryset(self):
+        qs = Usuario.objects.all().order_by("-fecha_registro")
+        is_active_param = self.request.query_params.get("is_active")
+        if is_active_param is not None:
+            if is_active_param.lower() == "true":
+                qs = qs.filter(is_active=True)
+            elif is_active_param.lower() == "false":
+                qs = qs.filter(is_active=False)
+        return qs
 
 
 class UsuarioDetailView(generics.RetrieveUpdateDestroyAPIView):
     """
     GET /api/usuarios/<id>/ — Detalle de una cuenta.
-    PATCH /api/usuarios/<id>/ — Modificación de rol, nombre o contraseña.
-    DELETE /api/usuarios/<id>/ — Baja de cuenta institucional.
+    PATCH /api/usuarios/<id>/ — Modificación de rol, nombre, contraseña o reactivación (is_active).
+    DELETE /api/usuarios/<id>/ — Baja lógica de cuenta institucional (is_active=False).
     
-    Protección de Integridad: Impide el autoborrado del administrador en sesión.
+    Protección de Integridad: Nunca borra físicamente registros (para preservar avisos/tickets
+    asociados) e impide la autobaja del administrador en sesión.
     """
 
     queryset = Usuario.objects.all()
     serializer_class = UsuarioSerializer
     permission_classes = [EsAdministrador]
     lookup_field = "id_usuario"
+
+    def partial_update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if (
+            instance.id_usuario == request.user.id_usuario
+            and request.data.get("is_active") is False
+        ):
+            return Response(
+                {"detail": "Por seguridad, no puedes desactivar tu propia cuenta en sesión."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return super().partial_update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -109,7 +131,9 @@ class UsuarioDetailView(generics.RetrieveUpdateDestroyAPIView):
                 {"detail": "Por seguridad, no puedes eliminar tu propia cuenta en sesión."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        self.perform_destroy(instance)
+        # Baja lógica: conserva el registro en PostgreSQL pero bloquea el acceso
+        instance.is_active = False
+        instance.save(update_fields=["is_active"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

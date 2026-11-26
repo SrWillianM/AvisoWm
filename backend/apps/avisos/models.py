@@ -5,12 +5,14 @@ Trazabilidad: RF-03, RF-04, RF-07, RN-02, RN-03.
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class Aviso(models.Model):
     """
     Tabla `aviso` — avisos generales (id_curso NULL) y específicos (id_curso NOT NULL).
     Constraint CHECK: chk_aviso_alcance.
+    Incluye ventana de vigencia opcional (`fecha_inicio` y `fecha_fin`).
     """
 
     TIPO_CHOICES = [
@@ -22,6 +24,8 @@ class Aviso(models.Model):
     titulo = models.CharField(max_length=150)
     contenido = models.TextField()
     fecha_publicacion = models.DateTimeField(auto_now_add=True)
+    fecha_inicio = models.DateTimeField(default=timezone.now)
+    fecha_fin = models.DateTimeField(null=True, blank=True)
     tipo_aviso = models.CharField(max_length=20, choices=TIPO_CHOICES)
     estado_activo = models.BooleanField(default=True)
     id_autor = models.ForeignKey(

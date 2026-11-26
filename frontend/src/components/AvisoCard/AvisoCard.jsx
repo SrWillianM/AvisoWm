@@ -8,8 +8,8 @@ export default function AvisoCard({ aviso }) {
   const [expandido, setExpandido] = useState(false);
   const isGeneral = aviso.tipo_aviso === 'General';
 
-  // Determinar si es reciente (menos de 14 días)
-  const fechaPub = new Date(aviso.fecha_publicacion);
+  // Determinar si es reciente (menos de 14 días) tomando fecha_inicio o fecha_publicacion
+  const fechaPub = new Date(aviso.fecha_inicio || aviso.fecha_publicacion);
   const ahora = new Date();
   const diffDias = Math.floor((ahora - fechaPub) / (1000 * 60 * 60 * 24));
   const esNuevo = isNaN(diffDias) || diffDias <= 14;
